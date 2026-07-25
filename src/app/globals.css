@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink-950: #050a09;
+  --color-ink-900: #08110f;
+  --color-ink-850: #0b1917;
+  --color-ink-800: #0f201d;
+  --color-ink-700: #16302b;
+  --color-ink-600: #1f4239;
+  --color-mist-500: #6f8c85;
+  --color-mist-400: #93aca5;
+  --color-mist-300: #bccec9;
+  --color-mist-100: #eaf2ef;
+  --color-jade-500: #2fbf8f;
+  --color-jade-400: #55d7ac;
+  --color-jade-300: #8ce8c8;
+  --color-gold-500: #d4af37;
+  --color-gold-400: #e8c766;
+  --color-danger-500: #f0705f;
+  --color-warn-500: #e8b04b;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Marcellus", Georgia, serif;
+  --font-arabic: "Amiri Quran", "Scheherazade New", serif;
+
+  --radius-xl2: 1.25rem;
+}
+
+:root {
+  color-scheme: dark;
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background:
+    radial-gradient(120% 80% at 50% -10%, #10322b 0%, transparent 60%),
+    var(--color-ink-950);
+  color: var(--color-mist-100);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
+}
+
+/* Keyboard users must always see where focus is — WCAG 2.1 AA. */
+:focus-visible {
+  outline: 2px solid var(--color-jade-400);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.scroll-hide::-webkit-scrollbar {
+  display: none;
+}
+.scroll-hide {
+  scrollbar-width: none;
+}
+
+@utility surface {
+  background-color: color-mix(in oklab, var(--color-ink-850) 88%, transparent);
+  border: 1px solid color-mix(in oklab, var(--color-jade-500) 14%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+@utility tap {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--color-ink-800) 80%, transparent);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--color-jade-500) 10%, transparent),
+    transparent
+  );
+  animation: shimmer 1.6s infinite;
+}
