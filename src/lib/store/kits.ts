@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { track } from "@/lib/analytics";
 import { STARTER_KITS, cloneKit, type BrandKit } from "@/lib/render/design";
 
 interface KitState {
@@ -20,7 +21,10 @@ export const useKits = create<KitState>()(
         set((state) => {
           const next = { ...kit, updatedAt: Date.now() };
           const index = state.kits.findIndex((k) => k.id === kit.id);
-          if (index === -1) return { kits: [...state.kits, next] };
+          if (index === -1) {
+            track("brand_kit_created", { kit: next.name });
+            return { kits: [...state.kits, next] };
+          }
           const kits = [...state.kits];
           kits[index] = next;
           return { kits };
@@ -29,6 +33,7 @@ export const useKits = create<KitState>()(
         const source = get().kits.find((k) => k.id === id);
         if (!source) return undefined;
         const copy = cloneKit(source);
+        track("brand_kit_created", { kit: copy.name, from: source.name });
         set((state) => ({ kits: [...state.kits, copy] }));
         return copy;
       },

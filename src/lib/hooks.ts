@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { idbGet, idbSet } from "./idb";
+import type { SurahRange } from "./quran/juzs";
 import type { VersePayload } from "./quran/types";
 
 function subscribeToConnectivity(callback: () => void) {
@@ -169,6 +170,109 @@ export function useVerses(
       cancelled = true;
     };
   }, [key, editionKey, surah, from, to, nonce]);
+
+  const current = result?.key === key ? result : null;
+
+  return {
+    data: current?.data ?? null,
+    loading: !current?.settled,
+    error: current?.error ?? null,
+    fromCache: current?.fromCache ?? false,
+    reload: () => setNonce((n) => n + 1),
+  };
+}
+
+/**
+ * Fetches one or more surah ranges in parallel and merges them into a single
+ * VersePayload. Used for juz / multi-surah batch scopes without changing the
+ * single-surah API contract.
+ */
+export function useVerseRanges(
+  ranges: SurahRange[],
+  editionIds: string[],
+): VersesState {
+  const editionKey = [...editionIds].sort().join(",");
+  const rangesKey = ranges
+    .map((range) => `${range.surah}:${range.from}-${range.to}`)
+    .join("|");
+  const key = `verses-ranges:${rangesKey}:${editionKey}`;
+
+  const [result, setResult] = useState<{
+    key: string;
+    settled: boolean;
+    data: VersePayload | null;
+    error: string | null;
+    fromCache: boolean;
+  } | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const rangesRef = useRef(ranges);
+  rangesRef.current = ranges;
+
+  useEffect(() => {
+    let cancelled = false;
+    const editions = editionKey.split(",").filter(Boolean);
+    const currentRanges = rangesRef.current;
+    if (!editions.length || !currentRanges.length) return;
+
+    (async () => {
+      const cached = await idbGet<VersePayload>(key, VERSE_CACHE_TTL);
+      if (cached && !cancelled) {
+        setResult({ key, settled: false, data: cached, error: null, fromCache: true });
+      }
+
+      try {
+        const payloads = await Promise.all(
+          currentRanges.map(async (range) => {
+            const params = new URLSearchParams({
+              surah: String(range.surah),
+              from: String(range.from),
+              to: String(range.to),
+              editions: editions.join(","),
+            });
+            const res = await fetch(`/api/verses?${params}`);
+            if (!res.ok) {
+              const body = (await res.json().catch(() => ({}))) as { error?: string };
+              throw new Error(body.error ?? `Request failed (${res.status})`);
+            }
+            return (await res.json()) as VersePayload;
+          }),
+        );
+        if (cancelled) return;
+
+        const merged: VersePayload = {
+          verses: payloads.flatMap((payload) => payload.verses),
+          degraded: Array.from(
+            new Set(payloads.flatMap((payload) => payload.degraded)),
+          ),
+        };
+        await idbSet(key, merged);
+        setResult({
+          key,
+          settled: true,
+          data: merged,
+          error: null,
+          fromCache: false,
+        });
+      } catch (err) {
+        if (cancelled) return;
+        setResult((previous) =>
+          previous?.key === key && previous.data
+            ? { ...previous, settled: true }
+            : {
+                key,
+                settled: true,
+                data: null,
+                error: (err as Error).message,
+                fromCache: false,
+              },
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [key, editionKey, rangesKey, nonce]);
 
   const current = result?.key === key ? result : null;
 

@@ -9,7 +9,17 @@ import {
   findEdition,
   getSurah,
 } from "@/lib/quran/catalog";
-import { useFontsReady, useInstallPrompt, useVerses } from "@/lib/hooks";
+import { track } from "@/lib/analytics";
+import { useFontsReady, useInstallPrompt, useVerseRanges } from "@/lib/hooks";
+import {
+  PLATFORMS,
+  buildCaption,
+  checkFit,
+  findPlatform,
+  platformsForAspect,
+} from "@/lib/export/platforms";
+import { disputedInRange } from "@/lib/quran/review";
+import { scopeRanges } from "@/lib/quran/scope";
 import { useKits } from "@/lib/store/kits";
 import { useProject, type ProjectDoc } from "@/lib/store/project";
 import {
@@ -33,6 +43,7 @@ import {
   ErrorNotice,
   Progress,
   SectionTitle,
+  Segmented,
   Toggle,
 } from "@/components/ui";
 
@@ -69,11 +80,31 @@ export default function StudioPage() {
     ) {
       ids.push(doc.transliterationId);
     }
-    if (doc.layout !== "arabic") ids.push(...doc.translationIds);
+    if (doc.layout !== "arabic") {
+      ids.push(...doc.translationIds);
+      if (doc.tafsirId) ids.push(doc.tafsirId);
+    }
     return Array.from(new Set(ids));
-  }, [doc.arabicEdition, doc.layout, doc.transliterationId, doc.translationIds]);
+  }, [
+    doc.arabicEdition,
+    doc.layout,
+    doc.transliterationId,
+    doc.translationIds,
+    doc.tafsirId,
+  ]);
 
-  const verses = useVerses(doc.surah, doc.from, doc.to, editionIds);
+  const ranges = useMemo(
+    () =>
+      scopeRanges({
+        scopeMode: doc.scopeMode,
+        surah: doc.surah,
+        from: doc.from,
+        to: doc.to,
+        juz: doc.juz,
+      }),
+    [doc.scopeMode, doc.surah, doc.from, doc.to, doc.juz],
+  );
+  const verses = useVerseRanges(ranges, editionIds);
   const fontsReady = useFontsReady([kit.arabicFont, kit.latinFont]);
 
   const logoImage = useLogo(kit.logo);
@@ -83,6 +114,7 @@ export default function StudioPage() {
       arabicEdition: doc.arabicEdition,
       transliterationId: doc.transliterationId,
       translationIds: doc.translationIds,
+      tafsirId: doc.tafsirId,
       reciterId: doc.reciterId,
       narratorId: doc.narratorId,
       layout: doc.layout,
@@ -111,6 +143,44 @@ export default function StudioPage() {
     return [...missing];
   }, [verses.data]);
 
+  const disputedVerses = useMemo(
+    () => disputedInRange(verses.data?.verses ?? []),
+    [verses.data],
+  );
+
+  const attribution = useMemo(
+    () =>
+      attributionLine({
+        arabicEdition: doc.arabicEdition,
+        translationIds: doc.layout === "arabic" ? [] : doc.translationIds,
+        transliterationId:
+          doc.layout === "trilingual" || doc.layout === "karaoke"
+            ? doc.transliterationId ?? undefined
+            : undefined,
+        tafsirId:
+          doc.layout === "arabic" ? undefined : doc.tafsirId ?? undefined,
+        reciterId: doc.reciterId,
+        narratorId: doc.narratorId ?? undefined,
+      }),
+    [
+      doc.arabicEdition,
+      doc.layout,
+      doc.translationIds,
+      doc.transliterationId,
+      doc.tafsirId,
+      doc.reciterId,
+      doc.narratorId,
+    ],
+  );
+
+  /** First translated verse in scope, used to prefill the publish caption. */
+  const captionVerseText = useMemo(() => {
+    const verse = verses.data?.verses[0];
+    const id = doc.translationIds[0];
+    if (!verse || !id || doc.layout === "arabic") return undefined;
+    return verse.texts[id];
+  }, [verses.data, doc.translationIds, doc.layout]);
+
   const aspect = findAspect(doc.aspectId);
   const verseRefs = items.map((item) => `${item.surah}:${item.ayah}`);
   const consentBlocked = doc.aiNarration && !doc.aiNarrationConsent;
@@ -119,6 +189,14 @@ export default function StudioPage() {
     if (step === "preview" && fidelity === "high") player.prepare();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
+
+  useEffect(() => {
+    track("first_project_started");
+  }, []);
+
+  useEffect(() => {
+    if (install.installed) track("pwa_installed");
+  }, [install.installed]);
 
   const handleExport = async () => {
     const result = await player.exportVideo(30);
@@ -133,7 +211,28 @@ export default function StudioPage() {
     const url = URL.createObjectURL(result.blob);
     setExported({ name, url });
     download(url, name);
-    if (install.available) setShowInstall(true);
+
+    const languages =
+      doc.layout === "arabic"
+        ? "ar"
+        : doc.translationIds
+            .map((id) => findEdition(id)?.language ?? id)
+            .join("-");
+    track("video_export_completed", {
+      verseRef: `${doc.surah}:${doc.from}${doc.from === doc.to ? "" : `-${doc.to}`}`,
+      languages,
+      ayahCount: items.length,
+      layout: doc.layout,
+      aspect: doc.aspectId,
+      tafsir: Boolean(doc.tafsirId),
+      narration: Boolean(doc.narratorId),
+    });
+    track("first_export_completed", { languages });
+
+    if (install.available) {
+      setShowInstall(true);
+      track("install_prompt_shown");
+    }
   };
 
   const downloadCaptions = () => {
@@ -247,7 +346,12 @@ export default function StudioPage() {
             />
           ) : null}
           {step === "text" ? (
-            <TextStep doc={doc} update={update} missing={missingEditions} />
+            <TextStep
+              doc={doc}
+              update={update}
+              missing={missingEditions}
+              disputed={disputedVerses}
+            />
           ) : null}
           {step === "audio" ? <AudioStep doc={doc} update={update} /> : null}
           {step === "design" ? (
@@ -313,6 +417,10 @@ export default function StudioPage() {
               onCaptions={downloadCaptions}
               exported={exported}
               itemCount={items.length}
+              attribution={attribution}
+              captionVerseText={captionVerseText}
+              watermark={kit.watermark}
+              surahName={surah.englishName}
             />
           ) : null}
         </div>
@@ -336,19 +444,7 @@ export default function StudioPage() {
 
           <Card className="mt-4">
             <SectionTitle>Attribution baked into export</SectionTitle>
-            <p className="text-xs leading-relaxed text-mist-400">
-              {attributionLine({
-                arabicEdition: doc.arabicEdition,
-                translationIds:
-                  doc.layout === "arabic" ? [] : doc.translationIds,
-                transliterationId:
-                  doc.layout === "trilingual" || doc.layout === "karaoke"
-                    ? doc.transliterationId ?? undefined
-                    : undefined,
-                reciterId: doc.reciterId,
-                narratorId: doc.narratorId ?? undefined,
-              })}
-            </p>
+            <p className="text-xs leading-relaxed text-mist-400">{attribution}</p>
           </Card>
         </aside>
       </div>
@@ -460,6 +556,10 @@ function ExportPanel({
   onCaptions,
   exported,
   itemCount,
+  attribution,
+  captionVerseText,
+  watermark,
+  surahName,
 }: {
   doc: ProjectDoc;
   config: SceneConfig;
@@ -469,6 +569,10 @@ function ExportPanel({
   onCaptions: () => void;
   exported: { name: string; url: string } | null;
   itemCount: number;
+  attribution: string;
+  captionVerseText?: string;
+  watermark?: string;
+  surahName: string;
 }) {
   const aspect = findAspect(doc.aspectId);
   const estimate = player.duration || itemCount * 8;
@@ -542,7 +646,149 @@ function ExportPanel({
           </div>
         </Card>
       ) : null}
+
+      <PublishPanel
+        aspectId={doc.aspectId}
+        durationSeconds={estimate}
+        surahName={surahName}
+        verseRef={doc.from === doc.to ? `${doc.surah}:${doc.from}` : `${doc.surah}:${doc.from}-${doc.to}`}
+        translationText={captionVerseText}
+        attribution={attribution}
+        watermark={watermark}
+        aiNarration={doc.aiNarration}
+      />
     </div>
+  );
+}
+
+/**
+ * Packaging help for publishing — recommended dimensions, a caption with the
+ * required attribution already in it, and the pre-publish checks for the target
+ * platform. Nothing is uploaded from here; no platform account is connected.
+ */
+function PublishPanel({
+  aspectId,
+  durationSeconds,
+  surahName,
+  verseRef,
+  translationText,
+  attribution,
+  watermark,
+  aiNarration,
+}: {
+  aspectId: string;
+  durationSeconds: number;
+  surahName: string;
+  verseRef: string;
+  translationText?: string;
+  attribution: string;
+  watermark?: string;
+  aiNarration: boolean;
+}) {
+  const suggested = platformsForAspect(aspectId)[0] ?? PLATFORMS[0];
+  const [platformId, setPlatformId] = useState(suggested.id);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [copied, setCopied] = useState(false);
+
+  const platform = findPlatform(platformId);
+  const fit = checkFit(platform, aspectId, durationSeconds);
+  const caption = buildCaption(platform, {
+    surahName,
+    verseRef,
+    translationText,
+    attribution,
+    watermark,
+    aiNarration,
+  });
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(caption);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard access can be denied; the textarea below stays selectable.
+    }
+  };
+
+  return (
+    <Card>
+      <SectionTitle hint="Nothing is uploaded from here">
+        Publish checklist
+      </SectionTitle>
+
+      <Segmented
+        label="Platform"
+        value={platformId}
+        options={PLATFORMS.map((p) => ({ id: p.id, label: p.label }))}
+        onChange={(id) => {
+          setPlatformId(id);
+          setChecked({});
+        }}
+      />
+
+      {!fit.aspectMatches ? (
+        <div className="mt-3">
+          <ErrorNotice
+            tone="warning"
+            title={`${platform.label} expects ${fit.recommendedAspectLabel}`}
+            message={`This project exports at ${findAspect(aspectId).label}. Change the dimensions on the Design step to avoid letterboxing or a crop.`}
+          />
+        </div>
+      ) : null}
+
+      {fit.durationExceeded ? (
+        <div className="mt-3">
+          <ErrorNotice
+            tone="warning"
+            title="Longer than this format allows"
+            message={`${Math.round(durationSeconds)}s exceeds the ${platform.maxSeconds}s limit for ${platform.label}. Shorten the verse range or switch to batch mode.`}
+          />
+        </div>
+      ) : null}
+
+      <div className="mt-4">
+        <SectionTitle hint={`${caption.length}/${platform.captionLimit}`}>
+          Caption
+        </SectionTitle>
+        <textarea
+          readOnly
+          value={caption}
+          rows={8}
+          aria-label={`${platform.label} caption`}
+          className="w-full rounded-xl border border-jade-500/20 bg-ink-850 p-3 font-mono text-xs text-mist-300 outline-none focus:border-jade-500/50"
+        />
+        <Button variant="subtle" className="mt-2 h-9 text-xs" onClick={copy}>
+          {copied ? "Copied" : "Copy caption"}
+        </Button>
+      </div>
+
+      <div className="mt-4">
+        <SectionTitle>Before you post</SectionTitle>
+        <ul className="space-y-2">
+          {platform.checklist.map((entry) => (
+            <li key={entry}>
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs text-mist-400">
+                <input
+                  type="checkbox"
+                  checked={Boolean(checked[entry])}
+                  onChange={(event) =>
+                    setChecked((current) => ({
+                      ...current,
+                      [entry]: event.target.checked,
+                    }))
+                  }
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-jade-500"
+                />
+                <span className={checked[entry] ? "line-through opacity-60" : ""}>
+                  {entry}
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
   );
 }
 

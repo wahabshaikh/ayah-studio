@@ -193,3 +193,75 @@ export function cloneKit(source: BrandKit, name?: string): BrandKit {
     updatedAt: Date.now(),
   };
 }
+
+const PATTERN_IDS = new Set(PATTERNS.map((pattern) => pattern.id));
+
+function isPalette(value: unknown): value is Palette {
+  if (!value || typeof value !== "object") return false;
+  const palette = value as Record<string, unknown>;
+  return (
+    typeof palette.bg === "string" &&
+    typeof palette.bgAccent === "string" &&
+    typeof palette.pattern === "string" &&
+    typeof palette.arabic === "string" &&
+    typeof palette.transliteration === "string" &&
+    typeof palette.translation === "string" &&
+    typeof palette.accent === "string" &&
+    typeof palette.muted === "string"
+  );
+}
+
+/** Validates a kit JSON payload and returns a fresh unlocked kit with a new id. */
+export function importKit(raw: unknown): BrandKit {
+  if (!raw || typeof raw !== "object") {
+    throw new Error("Kit file must be a JSON object.");
+  }
+  const data = raw as Record<string, unknown>;
+  if (typeof data.name !== "string" || !data.name.trim()) {
+    throw new Error("Kit is missing a name.");
+  }
+  if (!isPalette(data.palette)) {
+    throw new Error("Kit palette is incomplete.");
+  }
+  if (typeof data.arabicFont !== "string" || typeof data.latinFont !== "string") {
+    throw new Error("Kit fonts are missing.");
+  }
+  if (typeof data.pattern !== "string" || !PATTERN_IDS.has(data.pattern as PatternId)) {
+    throw new Error("Kit pattern is unknown.");
+  }
+  const opacity =
+    typeof data.patternOpacity === "number" && Number.isFinite(data.patternOpacity)
+      ? Math.min(1, Math.max(0, data.patternOpacity))
+      : 0.08;
+
+  return {
+    id: `kit_${Math.random().toString(36).slice(2, 10)}`,
+    name: data.name.trim(),
+    palette: { ...(data.palette as Palette) },
+    arabicFont: data.arabicFont,
+    latinFont: data.latinFont,
+    pattern: data.pattern as PatternId,
+    patternOpacity: opacity,
+    logo: typeof data.logo === "string" ? data.logo : undefined,
+    watermark: typeof data.watermark === "string" ? data.watermark : undefined,
+    locked: false,
+    updatedAt: Date.now(),
+  };
+}
+
+export function exportKitJson(kit: BrandKit): string {
+  return JSON.stringify(
+    {
+      name: kit.name,
+      palette: kit.palette,
+      arabicFont: kit.arabicFont,
+      latinFont: kit.latinFont,
+      pattern: kit.pattern,
+      patternOpacity: kit.patternOpacity,
+      ...(kit.logo ? { logo: kit.logo } : {}),
+      ...(kit.watermark ? { watermark: kit.watermark } : {}),
+    },
+    null,
+    2,
+  );
+}

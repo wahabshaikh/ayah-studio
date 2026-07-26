@@ -1,10 +1,35 @@
-export type EditionKind = "arabic" | "transliteration" | "translation";
+export type EditionKind =
+  | "arabic"
+  | "transliteration"
+  | "translation"
+  | "tafsir";
 
 export type Provider = "alquran" | "fawaz";
 
 export interface EditionSource {
   provider: Provider;
   id: string;
+}
+
+/**
+ * Outcome of the scholarly-review workflow in the spec.
+ * - `verified`  — checked against scholarly consensus and cleared for default use.
+ * - `pending`   — newly added; selectable, but never pre-selected as a default.
+ * - `contested` — a respected edition that is known to be disputed on some verses;
+ *                 offered with the disagreement stated rather than hidden.
+ */
+export type ReviewStatus = "verified" | "pending" | "contested";
+
+export interface ReviewRecord {
+  status: ReviewStatus;
+  /** Who signed the source off. Kept on the record so a claim is never anonymous. */
+  reviewer: string;
+  /** ISO date of the last sign-off. */
+  reviewedAt: string;
+  /** ISO date the source falls due for the spec's periodic re-review. */
+  nextReviewDue: string;
+  /** Why a source is pending or contested — surfaced verbatim in the UI. */
+  note?: string;
 }
 
 export interface Edition {
@@ -21,9 +46,12 @@ export interface Edition {
    * translator/edition — never a substitute, since attribution must stay exact.
    */
   sources: EditionSource[];
-  /** Reviewed against the scholarly-review workflow in the spec. */
-  verified: boolean;
+  /** Scholarly-review state; see the review workflow in the spec. */
+  review: ReviewRecord;
 }
+
+/** Murattal is measured recitation; mujawwad is the slower, melodic style. */
+export type RecitationStyle = "murattal" | "mujawwad" | "muallim";
 
 export interface Reciter {
   id: string;
@@ -34,6 +62,13 @@ export interface Reciter {
   /** Arabic recitation must always be a human qari; narration may be a translation reader. */
   kind: "recitation" | "narration";
   language?: string;
+  /** Recitation style, shown so a creator can match pace to the format. */
+  style?: RecitationStyle;
+  /**
+   * Regional accent/dialect of a translation narrator, per the spec's
+   * dialect/accent narration requirement. Never applies to Arabic recitation.
+   */
+  accent?: string;
 }
 
 export interface VerseText {

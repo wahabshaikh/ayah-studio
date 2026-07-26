@@ -4,14 +4,22 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { LayoutId } from "@/lib/render/design";
 
+export type ScopeMode = "range" | "surah" | "juz";
+
 export interface ProjectDoc {
   name: string;
+  /** How the editor/batch page interprets surah/from/to vs juz. */
+  scopeMode: ScopeMode;
   surah: number;
   from: number;
   to: number;
+  /** Active when scopeMode is "juz" (1–30). */
+  juz: number;
   arabicEdition: string;
   transliterationId: string | null;
   translationIds: string[];
+  /** Optional short exegesis footnote; null hides the tafsir block entirely. */
+  tafsirId: string | null;
   reciterId: string;
   narratorId: string | null;
   aiNarration: boolean;
@@ -26,12 +34,15 @@ export interface ProjectDoc {
 
 export const DEFAULT_DOC: ProjectDoc = {
   name: "Untitled project",
+  scopeMode: "range",
   surah: 2,
   from: 255,
   to: 255,
+  juz: 1,
   arabicEdition: "quran-uthmani",
   transliterationId: "en.transliteration",
   translationIds: ["en.sahih"],
+  tafsirId: null,
   reciterId: "alafasy",
   narratorId: null,
   aiNarration: false,
@@ -113,6 +124,14 @@ export const useProject = create<ProjectState>()(
       name: "qvs.project",
       // History is session-scoped; only the document survives a reload.
       partialize: (state) => ({ doc: state.doc }),
+      merge: (persisted, current) => {
+        const saved = (persisted as Partial<ProjectState> | undefined)?.doc;
+        if (!saved) return current;
+        return {
+          ...current,
+          doc: { ...DEFAULT_DOC, ...saved },
+        };
+      },
     },
   ),
 );

@@ -1,6 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { NARRATORS, RECITERS, TRANSLATIONS, TRANSLITERATIONS } from "@/lib/quran/catalog";
+import {
+  NARRATORS,
+  RECITATION_STYLE_LABEL,
+  RECITERS,
+  TAFSIRS,
+  TRANSLATIONS,
+  TRANSLATION_LANGUAGES,
+  TRANSLITERATIONS,
+} from "@/lib/quran/catalog";
+import {
+  DISPUTED_VERSES,
+  REVIEW_INTERVAL_MONTHS,
+  reviewLabel,
+} from "@/lib/quran/review";
 
 export const metadata: Metadata = {
   title: "Help centre",
@@ -21,6 +34,7 @@ export default function HelpPage() {
           ["sourcing", "Sourcing & attribution"],
           ["ai-voice", "AI voice policy"],
           ["exports", "Export troubleshooting"],
+          ["review", "How source review works"],
           ["catalogue", "Reciters & translations"],
           ["offline", "Offline & installing"],
         ].map(([id, label]) => (
@@ -85,6 +99,43 @@ export default function HelpPage() {
         />
       </Section>
 
+      <Section id="review" title="How source review works">
+        <p>
+          Every text source in the app carries a review record: who signed it
+          off, when, and when it falls due again. Re-review is every{" "}
+          {REVIEW_INTERVAL_MONTHS} months, and also whenever an accuracy report
+          comes in about a source.
+        </p>
+        <ul className="space-y-2">
+          <li>
+            <strong className="text-mist-100">Verified</strong> — checked against
+            the vetted source list and cleared for default selection.
+          </li>
+          <li>
+            <strong className="text-mist-100">Awaiting review</strong> — usable,
+            but never pre-selected for you. Usually because the upstream edition
+            ships without a named translator, so attribution can&rsquo;t be
+            stated exactly.
+          </li>
+          <li>
+            <strong className="text-mist-100">Contested</strong> — a respected
+            edition with a known caveat, shown with the caveat stated rather than
+            quietly dropped.
+          </li>
+        </ul>
+        <p>
+          For verses where respected translations genuinely disagree, the editor
+          says so on the Text step and offers to add a second translation, rather
+          than picking a reading on your behalf. {DISPUTED_VERSES.length} verses
+          are currently flagged this way.
+        </p>
+        <p>
+          Tafsir is treated as commentary, never scripture: it is drawn in a
+          separate labelled block, credited by name, and truncated to a short
+          footnote.
+        </p>
+      </Section>
+
       <Section id="catalogue" title="Reciters & translations">
         <h3 className="mt-4 mb-2 font-semibold text-mist-100">
           Reciters ({RECITERS.length} human qaris)
@@ -96,28 +147,52 @@ export default function HelpPage() {
               {reciter.arabicName ? (
                 <span className="ml-2 text-mist-500">{reciter.arabicName}</span>
               ) : null}
+              {reciter.style ? (
+                <span className="ml-2 text-mist-500">
+                  ({RECITATION_STYLE_LABEL[reciter.style]})
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>
 
         <h3 className="mt-6 mb-2 font-semibold text-mist-100">
-          Translation narration
+          Translation narration ({NARRATORS.length} human voices)
         </h3>
         <ul className="space-y-1.5">
           {NARRATORS.map((narrator) => (
             <li key={narrator.id} className="text-sm text-mist-400">
-              {narrator.name} — human-recorded English translation
+              {narrator.name}
+              {narrator.accent ? ` — ${narrator.accent}` : null}
             </li>
           ))}
         </ul>
 
         <h3 className="mt-6 mb-2 font-semibold text-mist-100">
-          Translations ({TRANSLATIONS.length})
+          Translations ({TRANSLATIONS.length} across{" "}
+          {TRANSLATION_LANGUAGES.length} languages)
         </h3>
         <ul className="grid gap-1.5 sm:grid-cols-2">
           {TRANSLATIONS.map((translation) => (
             <li key={translation.id} className="text-sm text-mist-400">
-              {translation.languageLabel} — {translation.translator}
+              {translation.languageLabel} —{" "}
+              {translation.translator ?? translation.name}
+              {translation.review.status !== "verified" ? (
+                <span className="ml-2 text-warn-500">
+                  ({reviewLabel(translation).toLowerCase()})
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+
+        <h3 className="mt-6 mb-2 font-semibold text-mist-100">
+          Tafsir editions ({TAFSIRS.length})
+        </h3>
+        <ul className="grid gap-1.5 sm:grid-cols-2">
+          {TAFSIRS.map((entry) => (
+            <li key={entry.id} className="text-sm text-mist-400">
+              {entry.languageLabel} — {entry.name}
             </li>
           ))}
         </ul>

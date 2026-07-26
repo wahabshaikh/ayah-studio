@@ -13,6 +13,7 @@ export interface SceneConfig {
   arabicEdition: string;
   transliterationId: string | null;
   translationIds: string[];
+  tafsirId: string | null;
   reciterId: string;
   narratorId: string | null;
   layout: LayoutId;
@@ -26,7 +27,26 @@ const SCALES = {
   arabic: { single: 0.062, multi: 0.05 },
   transliteration: 0.024,
   translation: { single: 0.026, multi: 0.022 },
+  tafsir: 0.0165,
 };
+
+/**
+ * Tafsir entries run to whole paragraphs upstream. The spec asks for a short
+ * footnote overlay, so the snippet is cut at a word boundary and marked with an
+ * ellipsis rather than silently truncated mid-word.
+ */
+const TAFSIR_SNIPPET_CHARS = 190;
+
+export function tafsirSnippet(
+  text: string,
+  limit = TAFSIR_SNIPPET_CHARS,
+): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= limit) return clean;
+  const cut = clean.slice(0, limit);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > limit * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
 
 export function buildBlocks(
   verse: Verse,
@@ -86,6 +106,25 @@ export function buildBlocks(
     });
   }
 
+  // Tafsir is commentary, so it is labelled by name and set apart from the
+  // verse text — never styled to read as part of the translation.
+  if (showTranslation && config.tafsirId) {
+    const text = verse.texts[config.tafsirId];
+    if (text) {
+      const edition = findEdition(config.tafsirId);
+      blocks.push({
+        kind: "tafsir",
+        text: tafsirSnippet(text),
+        label: `Tafsir · ${edition?.name ?? config.tafsirId}`,
+        rtl: edition?.direction === "rtl",
+        scale: SCALES.tafsir,
+        color: kit.palette.muted,
+        font: edition?.direction === "rtl" ? kit.arabicFont : kit.latinFont,
+        italic: edition?.direction !== "rtl",
+      });
+    }
+  }
+
   return blocks;
 }
 
@@ -103,6 +142,8 @@ export function buildRenderItems(
       config.layout === "trilingual" || config.layout === "karaoke"
         ? config.transliterationId ?? undefined
         : undefined,
+    tafsirId:
+      config.layout === "arabic" ? undefined : config.tafsirId ?? undefined,
     reciterId: config.reciterId,
     narratorId: config.narratorId ?? undefined,
   });

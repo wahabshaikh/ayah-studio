@@ -1,9 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { findAspect } from "@/lib/quran/catalog";
-import { cloneKit, defaultKit, type BrandKit } from "@/lib/render/design";
+import {
+  cloneKit,
+  defaultKit,
+  exportKitJson,
+  importKit,
+  type BrandKit,
+} from "@/lib/render/design";
 import { useKits } from "@/lib/store/kits";
 import { useProject } from "@/lib/store/project";
 import { Thumbnail } from "@/components/studio/thumbnail";
@@ -19,6 +25,9 @@ export default function KitsPage() {
   const { kits, upsert, remove, duplicate } = useKits();
   const { doc, update } = useProject();
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [lockNotice, setLockNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const previewScene = (kit: BrandKit) => {
     const aspect = findAspect("1:1");
@@ -60,6 +69,38 @@ export default function KitsPage() {
     };
   };
 
+  const downloadKit = (kit: BrandKit) => {
+    const blob = new Blob([exportKitJson(kit)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${kit.name.replace(/\s+/g, "-").toLowerCase()}.kit.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const onImportFile = async (file: File | undefined) => {
+    if (!file) return;
+    setImportError(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const kit = importKit(parsed);
+      upsert(kit);
+      update({ kitId: kit.id });
+    } catch (err) {
+      setImportError(
+        err instanceof SyntaxError
+          ? "That file isn't valid JSON."
+          : (err as Error).message,
+      );
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-5">
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
@@ -71,17 +112,52 @@ export default function KitsPage() {
             in-progress batches.
           </p>
         </div>
-        <Button
-          variant="primary"
-          onClick={() => {
-            const created = cloneKit(defaultKit(), "New brand kit");
-            upsert(created);
-            update({ kitId: created.id });
-          }}
-        >
-          New kit
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json,.kit.json"
+            className="hidden"
+            onChange={(event) => onImportFile(event.target.files?.[0])}
+          />
+          <Button variant="outline" onClick={() => fileInputRef.current?.click()}>
+            Import
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              const created = cloneKit(defaultKit(), "New brand kit");
+              upsert(created);
+              update({ kitId: created.id });
+            }}
+          >
+            New kit
+          </Button>
+        </div>
       </header>
+
+      {importError ? (
+        <div className="mb-4">
+          <ErrorNotice
+            title="Couldn't import that kit"
+            message={importError}
+            actionLabel="Dismiss"
+            action={() => setImportError(null)}
+          />
+        </div>
+      ) : null}
+
+      {lockNotice ? (
+        <div className="mb-4">
+          <ErrorNotice
+            tone="warning"
+            title="This kit is locked"
+            message="Duplicate it to rename or delete safely, or unlock it first if you own the change."
+            actionLabel="Dismiss"
+            action={() => setLockNotice(null)}
+          />
+        </div>
+      ) : null}
 
       {confirmDelete ? (
         <div className="mb-4">
@@ -91,6 +167,12 @@ export default function KitsPage() {
             message="Projects using it will fall back to the first available kit. This can't be undone."
             actionLabel="Delete kit"
             action={() => {
+              const target = kits.find((kit) => kit.id === confirmDelete);
+              if (target?.locked) {
+                setConfirmDelete(null);
+                setLockNotice(target.id);
+                return;
+              }
               remove(confirmDelete);
               if (doc.kitId === confirmDelete) update({ kitId: kits[0]?.id });
               setConfirmDelete(null);
@@ -113,14 +195,28 @@ export default function KitsPage() {
                   <div className="min-w-0">
                     <input
                       value={kit.name}
-                      onChange={(event) =>
-                        upsert({ ...kit, name: event.target.value })
-                      }
+                      readOnly={Boolean(kit.locked)}
+                      onChange={(event) => {
+                        if (kit.locked) {
+                          setLockNotice(kit.id);
+                          return;
+                        }
+                        upsert({ ...kit, name: event.target.value });
+                      }}
+                      onClick={() => {
+                        if (kit.locked) setLockNotice(kit.id);
+                      }}
                       aria-label={`Name of ${kit.name}`}
-                      className="w-full truncate rounded bg-transparent font-display text-base outline-none focus:bg-ink-850 focus:px-1"
+                      title={kit.locked ? "Locked — duplicate to rename" : undefined}
+                      className={`w-full truncate rounded bg-transparent font-display text-base outline-none ${
+                        kit.locked
+                          ? "cursor-not-allowed text-mist-300"
+                          : "focus:bg-ink-850 focus:px-1"
+                      }`}
                     />
                     <p className="mt-0.5 truncate text-xs text-mist-500">
                       {kit.arabicFont} · {kit.latinFont} · {kit.pattern}
+                      {kit.locked ? " · locked" : ""}
                     </p>
                   </div>
                   {active ? (
@@ -153,7 +249,17 @@ export default function KitsPage() {
                   <Button
                     variant="subtle"
                     className="h-9 text-xs"
-                    onClick={() => duplicate(kit.id)}
+                    onClick={() => downloadKit(kit)}
+                  >
+                    Export
+                  </Button>
+                  <Button
+                    variant="subtle"
+                    className="h-9 text-xs"
+                    onClick={() => {
+                      const copy = duplicate(kit.id);
+                      if (copy) update({ kitId: copy.id });
+                    }}
                   >
                     Duplicate
                   </Button>
@@ -168,7 +274,13 @@ export default function KitsPage() {
                   <Button
                     variant="danger"
                     className="h-9 text-xs"
-                    onClick={() => setConfirmDelete(kit.id)}
+                    onClick={() => {
+                      if (kit.locked) {
+                        setLockNotice(kit.id);
+                        return;
+                      }
+                      setConfirmDelete(kit.id);
+                    }}
                   >
                     Delete
                   </Button>
@@ -191,6 +303,8 @@ export default function KitsPage() {
             Studio
           </Link>
           , so you can see every change against a live frame as you make it.
+          Export a kit as JSON to share it; import brings it back as a new unlocked
+          copy.
         </p>
       </Card>
     </div>

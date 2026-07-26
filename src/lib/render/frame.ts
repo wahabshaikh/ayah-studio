@@ -1,11 +1,12 @@
 import type { AspectPreset } from "@/lib/quran/catalog";
 import type { BrandKit, LayoutId } from "./design";
 import { drawPattern } from "./patterns";
+import { activeWordIndex } from "./timing";
 
 type Ctx = CanvasRenderingContext2D;
 
 export interface TextBlock {
-  kind: "arabic" | "transliteration" | "translation";
+  kind: "arabic" | "transliteration" | "translation" | "tafsir";
   text: string;
   /** Small label shown above the block, e.g. the translator name. */
   label?: string;
@@ -265,11 +266,17 @@ export function drawScene(ctx: Ctx, scene: Scene) {
     }
 
     ctx.font = fontString(block.font, laid.fontSize, block.italic);
+    const highlightKinds =
+      scene.layout === "karaoke"
+        ? new Set(["arabic", "transliteration"])
+        : new Set(["arabic"]);
     const highlightIndex =
-      scene.wordHighlight && block.kind === "arabic" && laid.wordCount > 0
-        ? Math.min(
-            laid.wordCount - 1,
-            Math.floor(scene.progress * laid.wordCount),
+      scene.wordHighlight &&
+      highlightKinds.has(block.kind) &&
+      laid.wordCount > 0
+        ? activeWordIndex(
+            block.text.split(/\s+/).filter(Boolean),
+            scene.progress,
           )
         : -1;
 

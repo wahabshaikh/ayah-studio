@@ -5,7 +5,7 @@
  *   recitation audio cache-on-demand with an LRU cap (libraries are large)
  *   everything else  network-first
  */
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = `quran-data-${VERSION}`;
 const AUDIO_CACHE = `recitation-${VERSION}`;
@@ -15,6 +15,7 @@ const SHELL_ASSETS = [
   "/studio",
   "/batch",
   "/kits",
+  "/insights",
   "/help",
   "/manifest.webmanifest",
   "/icons/icon-192.png",

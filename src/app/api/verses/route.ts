@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { findEdition, getSurah } from "@/lib/quran/catalog";
+import { juzOf } from "@/lib/quran/juzs";
 import type { Edition, Verse, VersePayload } from "@/lib/quran/types";
 
 export const revalidate = 86400;
@@ -134,7 +135,7 @@ export async function GET(request: Request) {
     const entry: Verse = {
       surah,
       ayah,
-      juz: 0,
+      juz: juzOf(surah, ayah),
       texts: {},
       missing: [...unavailable],
     };
